@@ -1,0 +1,14 @@
+node_modules
+npm-debug.log
+.env*
+dist
+.git
+*.log
+.DS_Store
+coverage
+.nyc_output
+__tests__
+*.test.*
+*.spec.*
+.github
+.idea
