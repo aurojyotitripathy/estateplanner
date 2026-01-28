@@ -1,0 +1,66 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: mysql
+    command: >
+      mysqld
+      --default-authentication-plugin=mysql_native_password
+      --bind-address=0.0.0.0
+      --mysqlx=0
+      --skip-name-resolve
+      --require_secure_transport=OFF
+    environment:
+      MYSQL_ROOT_PASSWORD: change_me_root_password
+      MYSQL_DATABASE: appdb
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD: change_me_app_password
+      TZ: America/Chicago
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - private
+    # IMPORTANT: no ports exposed to host
+    expose:
+      - "3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pchange_me_root_password"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ssh-bastion:
+    image: linuxserver/openssh-server:latest
+    container_name: ssh-bastion
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: America/Chicago
+      USER_NAME: tunnel
+      # Use one of the two options below:
+      # OPTION A (recommended): SSH public keys
+      PUBLIC_KEY_FILE: /config/ssh/authorized_keys
+      # OPTION B: password auth (less secure)
+      # PASSWORD_ACCESS: "true"
+      # USER_PASSWORD: change_me_ssh_password
+      SUDO_ACCESS: "false"
+    volumes:
+      - ssh_config:/config
+      # Put your authorized_keys here on the host:
+      # ./ssh/authorized_keys -> /config/ssh/authorized_keys
+      - ./ssh:/config/ssh
+    ports:
+      # Expose ONLY SSH to the outside world
+      - "2222:2222"
+    networks:
+      - private
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+networks:
+  private:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  ssh_config:

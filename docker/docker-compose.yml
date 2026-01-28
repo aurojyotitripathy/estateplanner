@@ -1,0 +1,68 @@
+version: '3.9'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: estateplanner-mysql
+    environment:
+      MYSQL_DATABASE: estateplanner
+      MYSQL_USER: estateplanner
+      MYSQL_PASSWORD: estateplanner_dev_password
+      MYSQL_ROOT_PASSWORD: root_password_change_me
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d
+    networks:
+      - ep-network
+    command: --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "estateplanner", "-pestateplanner_dev_password"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: eastateplanner-app
+    environment:
+      NODE_ENV: development
+      DATABASE_TYPE: mysql
+      DATABASE_URL: mysql://estateplanner:estateplanner_dev_password@mysql:3306/estateplanner
+      SESSION_SECRET: dev_session_secret_change_in_production
+    ports:
+      - "3000:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - ep-network
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: npm run dev
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: estateplanner-phpmyadmin
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: estateplanner
+      PMA_PASSWORD: estateplanner_dev_password
+    ports:
+      - "8080:80"
+    networks:
+      - ep-network
+    depends_on:
+      - mysql
+
+volumes:
+  mysql_data:
+
+networks:
+  ep-network:
+    driver: bridge

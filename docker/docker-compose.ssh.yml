@@ -1,0 +1,43 @@
+version: '3.8'
+
+# Lightweight SSH tunnel container to forward a remote MySQL port into the compose network.
+# Usage:
+# 1. Place your private key at ./docker/ssh/id_rsa (read-only, 600 perms).
+# 2. Set the environment variables below by editing this file or using an env-file.
+# 3. Start the tunnel alongside your app: `docker compose -f docker/docker-compose.ssh.yml up -d`
+# 4. Point your app's DATABASE_URL to: mysql://<DB_USER>:<DB_PASS>@ssh-tunnel:13306/<DB_NAME>
+
+services:
+  ssh-tunnel:
+    image: alpine:3.18
+    container_name: estateplanner_ssh_tunnel
+    restart: unless-stopped
+    volumes:
+      - ./docker/ssh:/root/.ssh:ro
+    environment:
+      # The SSH user who can reach the remote DB host
+      SSH_USER: ywadmin
+      # The bastion or DB host to SSH into (can be same as REMOTE_HOST)
+      BASTION_HOST: ywdev.ywyw.us
+      # Remote DB host reachable from the bastion (usually same as BASTION_HOST)
+      REMOTE_HOST: ywdev.ywyw.us
+      # Remote DB port (usually 3306)
+      REMOTE_PORT: 3306
+      # Local port inside container (and published) for forwarding
+      LOCAL_PORT: 13306
+    command: >
+      sh -c "apk add --no-cache openssh-client && chmod 700 /root/.ssh && chmod 600 /root/.ssh/id_rsa && \
+      ssh -o StrictHostKeyChecking=no -o ExitOnForwardFailure=yes -N -L 0.0.0.0:${LOCAL_PORT}:${REMOTE_HOST}:${REMOTE_PORT} ${SSH_USER}@${BASTION_HOST}"
+    ports:
+      - "13306:13306"
+    networks:
+      - default
+
+# Notes:
+# - For security, do NOT commit your private key. Keep it only on your machine and mount it via the ./docker/ssh path.
+# - If your bastion requires a different known_hosts setup, add a file at ./docker/ssh/known_hosts and mount it into /root/.ssh and remove StrictHostKeyChecking=no.
+# - If you prefer not to expose the forwarded port on the host, remove the `ports` mapping; other containers in the same compose project can still reach the tunnel at `ssh-tunnel:${LOCAL_PORT}`.
+
+networks:
+  default:
+    name: estateplanner_network

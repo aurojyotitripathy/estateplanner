@@ -1,0 +1,101 @@
+version: '3.9'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: estateplanner-mysql
+    environment:
+      MYSQL_DATABASE: estateplanner
+      MYSQL_USER: estateplanner
+      MYSQL_PASSWORD: estateplanner_dev_password
+      MYSQL_ROOT_PASSWORD: root_password_change_me
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d
+    networks:
+      - ep-network
+    command: --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "estateplanner", "-pestateplanner_dev_password"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: estateplanner-app
+    environment:
+      NODE_ENV: development
+      DATABASE_TYPE: mysql
+      # Use DATABASE_URL from .env if provided (e.g. point to ssh-tunnel). Falls back to local mysql service.
+      DATABASE_URL: ${DATABASE_URL:-mysql://estateplanner:estateplanner_dev_password@mysql:3306/estateplanner}
+      SESSION_SECRET: dev_session_secret_change_in_production
+    ports:
+      - "3005:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - ep-network
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: npm run dev
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: estateplanner-phpmyadmin
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: estateplanner
+      PMA_PASSWORD: estateplanner_dev_password
+    ports:
+      - "8080:80"
+    networks:
+      - ep-network
+    depends_on:
+      - mysql
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: estateplanner-mailhog
+    ports:
+      - "8025:8025" # web UI
+      - "1025:1025" # SMTP
+    networks:
+      - ep-network
+    restart: unless-stopped
+
+  # Optional: SSH tunnel service to forward a remote MySQL into the compose network.
+  # Mount your SSH private key at ./docker/ssh/id_rsa (600) and set BASTION_HOST/SSH_USER via env or .env.
+  ssh-tunnel:
+    image: alpine:3.18
+    container_name: estateplanner-ssh-tunnel
+    restart: unless-stopped
+    volumes:
+      - ./docker/ssh:/root/.ssh:ro
+    environment:
+      SSH_USER: ${SSH_USER:-ywadmin}
+      BASTION_HOST: ${BASTION_HOST:-ywdev.ywyw.us}
+      REMOTE_HOST: ${REMOTE_HOST:-ywdev.ywyw.us}
+      REMOTE_PORT: ${REMOTE_PORT:-3306}
+      LOCAL_PORT: ${LOCAL_PORT:-13306}
+    command: >
+      sh -c "apk add --no-cache openssh-client && chmod 700 /root/.ssh && chmod 600 /root/.ssh/id_rsa && \
+      ssh -o StrictHostKeyChecking=no -o ExitOnForwardFailure=yes -N -L 0.0.0.0:${LOCAL_PORT}:${REMOTE_HOST}:${REMOTE_PORT} ${SSH_USER}@${BASTION_HOST}"
+    ports:
+      - "13306:13306"
+    networks:
+      - ep-network
+
+volumes:
+  mysql_data:
+
+networks:
+  ep-network:
+    driver: bridge
